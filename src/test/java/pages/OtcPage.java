@@ -3,6 +3,8 @@ package pages;
 import com.codeborne.selenide.ElementsCollection;
 import com.codeborne.selenide.SelenideElement;
 
+import java.util.List;
+
 import static com.codeborne.selenide.Condition.*;
 import static com.codeborne.selenide.Selectors.*;
 import static com.codeborne.selenide.Selenide.*;
@@ -61,36 +63,118 @@ public class OtcPage {
                 .click();
     }
 
-    // Карточки товаров.
-    // Используем стандартную микроразметку schema.org/Product, а не хэшированные
-    // CSS-классы Mantine (они генерируются при сборке и могут меняться между
-    // релизами сайта), поэтому такой локатор устойчивее.
+    // Карточки товаров
     public ElementsCollection getProducts() {
         return $$("div[itemtype='http://schema.org/Product']");
     }
 
-    // Название товара — ищем ссылку с itemprop='name' внутри карточки
+    // Название товара
     public String getProductName(SelenideElement product) {
         return product
                 .$("a[itemprop='name']")
                 .getText();
     }
 
-    // Цена товара — читаем атрибут content у элемента с itemprop='price'.
-    // Там уже лежит "чистое" число (например, "9600"), без "₽" и пробелов,
-    // поэтому дополнительный парсинг текста не нужен.
+    // Цена товара
     public String getProductPrice(SelenideElement product) {
         return product
                 .$("[itemprop='price']")
                 .getAttribute("content");
     }
 
-    // Переход на вторую страницу
-    public void openSecondPage() {
+    // Все названия товаров
+    public List<String> getProductNames() {
+        return $$("div[itemtype='http://schema.org/Product'] a[itemprop='name']")
+                .texts();
+    }
 
-        $$("a")
-                .findBy(text("2"))
-                .shouldBe(visible)
-                .click();
+    // Все цены товаров
+    public List<String> getProductPrices() {
+        return $$("div[itemtype='http://schema.org/Product'] [itemprop='price']")
+                .attributes("content");
+    }
+
+    // Получить общее количество страниц
+    public int getTotalPages() {
+        // Ищем последнюю страницу в пагинации
+        ElementsCollection pageLinks = $$(".mantine-Pagination-control");
+
+        // Находим последнюю цифру среди всех ссылок пагинации
+        int maxPage = 1;
+        for (SelenideElement link : pageLinks) {
+            try {
+                String text = link.getText().trim();
+                if (text.matches("\\d+")) {
+                    int pageNum = Integer.parseInt(text);
+                    if (pageNum > maxPage) {
+                        maxPage = pageNum;
+                    }
+                }
+            } catch (Exception e) {
+                // Игнорируем элементы без текста
+            }
+        }
+        return maxPage;
+    }
+
+    // Переход на следующую страницу
+    public void goToPage(int pageNumber) {
+        // Найти кнопку с номером страницы
+        SelenideElement pageLink = $$(".mantine-Pagination-control")
+                .findBy(exactText(String.valueOf(pageNumber)));
+
+        if (pageLink.exists()) {
+            pageLink.shouldBe(visible).click();
+            waitForPageLoad(pageNumber);
+        } else {
+            // Если кнопка с номером не найдена, возможно это кнопка с точками
+            // Тогда ищем последнюю доступную страницу
+            SelenideElement lastPageLink = $$(".mantine-Pagination-control")
+                    .filterBy(matchText("\\d+"))
+                    .last();
+
+            if (lastPageLink.exists()) {
+                lastPageLink.shouldBe(visible).click();
+                waitForPageLoad(pageNumber);
+            }
+        }
+    }
+
+    // Ожидание загрузки страницы
+    private void waitForPageLoad(int expectedPage) {
+        // Ждем пока текущая страница не станет активной
+        $(".mantine-Pagination-control[data-active='true']")
+                .shouldHave(text(String.valueOf(expectedPage)));
+
+        // Дополнительная задержка для React перерисовки
+        sleep(1000);
+    }
+
+    // Проверка наличия следующей страницы
+    public boolean hasNextPage() {
+        // Проверяем есть ли активная страница и есть ли после нее еще страницы
+        SelenideElement activePage = $(".mantine-Pagination-control[data-active='true']");
+        if (!activePage.exists()) {
+            return false;
+        }
+
+        int currentPage = Integer.parseInt(activePage.getText().trim());
+        int totalPages = getTotalPages();
+
+        return currentPage < totalPages;
+    }
+
+    // Получить текущий номер страницы
+    public int getCurrentPage() {
+        SelenideElement activePage = $(".mantine-Pagination-control[data-active='true']");
+        if (activePage.exists()) {
+            return Integer.parseInt(activePage.getText().trim());
+        }
+        return 1;
+    }
+
+    // Переход на следующую страницу (для обратной совместимости)
+    public void openSecondPage() {
+        goToPage(2);
     }
 }
